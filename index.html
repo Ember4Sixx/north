@@ -102,6 +102,7 @@ function entretenimiento() {
   const go = () => { const t = q.value.trim(); if (t) cargar(() => buscar(t, 50)); };
   q.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
   titulo('¿Qué quieres ver?', columna(q, boton('Buscar', go),
+    boton('Mis recomendaciones de YouTube', () => cargar(recomendados)),
     boton('Lo que sea de mis suscripciones', () => cargar(deMisCanales)),
     boton('Lo que sea en general', () => cargar(variado))));
   q.focus();
@@ -138,6 +139,20 @@ async function deMisCanales() {
     } catch { return []; } // canal sin videos
   }));
   return alternar(listas);
+}
+
+function recomendados() {
+  return new Promise((bien, mal) => {
+    const oir = e => {
+      if (e.source !== window || e.data?.tipo !== 'north-recomendaciones') return;
+      fin();
+      e.data.error ? mal(new Error(e.data.error)) : bien(e.data.ids);
+    };
+    const espera = setTimeout(() => { fin(); mal(new Error('La extensión no respondió. Instálala y recarga la página.')); }, 25000);
+    const fin = () => { clearTimeout(espera); removeEventListener('message', oir); };
+    addEventListener('message', oir);
+    postMessage({ tipo: 'north-pedir' }, location.origin);
+  });
 }
 
 async function cargar(obtenerIds) {
