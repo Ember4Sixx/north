@@ -2,32 +2,39 @@
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>North</title>
 <style>
-:root{--fondo:#1c3454;--texto:#f4f7fb;--luz:#f2b84b;--panel:#28456b}
+:root{--fondo:#111d30;--texto:#eef3fa;--suave:#98a9c2;--luz:#f2b84b;--panel:#1d2e49}
 *{box-sizing:border-box}
-body{margin:0;background:var(--fondo);color:var(--texto);font:17px/1.4 "Segoe UI",system-ui,sans-serif}
-main{max-width:900px;margin:auto;padding:28px 18px}
-h1{font:400 2rem/1.2 Georgia,serif;margin:0 0 20px}
-.marca{color:var(--luz);font:1.3rem Georgia,serif}
-button,input,textarea{font:inherit;border-radius:6px;padding:12px 14px;width:100%;margin:0 0 10px}
-button{background:var(--panel);color:var(--texto);border:2px solid transparent;text-align:left;cursor:pointer}
-button:hover,button:focus-visible{border-color:var(--luz)}
-button:disabled{opacity:.5;cursor:default}
-input,textarea{border:0}
-.galeria{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:14px}
-.galeria button{margin:0;padding:8px}
-.galeria button[aria-pressed=true]{border-color:var(--luz);background:#3b5e8a}
-img,iframe{width:100%;aspect-ratio:16/9;border:0;object-fit:cover}
-.reloj{font:2.5rem Georgia,serif;color:var(--luz)}
+body{margin:0;background:var(--fondo);color:var(--texto);font:16px/1.45 "Segoe UI",system-ui,sans-serif}
+header,main{max-width:1180px;margin:auto;padding:14px 20px}
+header{display:flex;gap:14px;align-items:center}
+header button{background:none;border:0;color:var(--suave);font:inherit;cursor:pointer;padding:4px 6px}
+header .marca{color:var(--luz);font:1.35rem Georgia,serif;margin-right:auto}
+h1{font:400 1.8rem/1.25 Georgia,serif;margin:12px 0 20px}
+.col{max-width:520px}
+.col button,.grande,input{display:block;width:100%;font:inherit;border-radius:12px;padding:14px 18px;margin:0 0 10px;border:1px solid transparent;background:var(--panel);color:var(--texto);text-align:left}
+button{cursor:pointer}
+button:hover,button:focus-visible,input:focus{border-color:var(--luz)}
+button:disabled{opacity:.45;cursor:default}
+.galeria{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+.galeria button{background:none;border:2px solid transparent;border-radius:14px;color:inherit;font:inherit;text-align:left;padding:6px}
+.galeria button[aria-pressed=true]{border-color:var(--luz);background:var(--panel)}
+.galeria small{color:var(--suave);display:block}
+.barra{position:sticky;bottom:0;background:var(--fondo);display:flex;gap:12px;align-items:center;padding:12px 0}
+.barra span{margin-right:auto}
+.barra button{width:auto;margin:0;background:var(--panel);color:var(--texto);border:1px solid transparent;border-radius:12px;padding:10px 18px;font:inherit}
+img,iframe{width:100%;aspect-ratio:16/9;border:0;object-fit:cover;border-radius:10px}
 </style></head>
-<body><main><p class="marca">North</p><div id="app"></div></main>
+<body>
+<header><button id="atras" title="Regresar">← Regresar</button><button class="marca" id="casa">North</button><span id="tiempo"></span></header>
+<main id="app"></main>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
+const CLIENTE = '456742918354-thi2biupq77m0pkjndcfilhn89borguo.apps.googleusercontent.com';
 const LIMITE = 30 * 60; // segundos por día
-const TEMAS = ['historia curiosa','esgrima','cocina','coctelería','matemáticas','física','química','tecnología','naturaleza','cómo se fabrica'];
+const TEMAS = ['historia curiosa','esgrima','recetas de cocina','coctelería','matemáticas','física explicada','experimentos de química','tecnología','naturaleza','cómo se fabrica','astronomía','arquitectura','documental corto','idiomas','música explicada'];
 const app = document.getElementById('app');
-let reloj = null;
-let token = null, vence = 0; // permiso de Google, solo en memoria
+let reloj = null, turno = 0;
 
 const leer = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -35,6 +42,10 @@ const hoy = () => new Date().toDateString();
 const usado = () => { const s = leer('north-tiempo'); return s && s.dia === hoy() ? s.usado : 0; };
 const queda = () => Math.max(0, LIMITE - usado());
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const mezclar = a => a.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+// Alterna entre fuentes para que ninguna domine la galería
+const alternar = listas => Array.from({ length: Math.max(0, ...listas.map(l => l.length)) },
+  (_, i) => listas.map(l => l[i]).filter(Boolean)).flat();
 
 function el(tag, texto, props = {}) {
   const e = Object.assign(document.createElement(tag), props);
@@ -42,164 +53,160 @@ function el(tag, texto, props = {}) {
   return e;
 }
 const boton = (t, f) => el('button', t, { type: 'button', onclick: f });
-function pantalla(titulo, ...hijos) {
-  clearInterval(reloj);
-  app.replaceChildren(el('h1', titulo), ...hijos);
+const columna = (...h) => { const d = el('div', '', { className: 'col' }); d.append(...h); return d; };
+
+// Navegación: cada pantalla entra en el historial, así funcionan los botones 4 y 5 del mouse
+let vistas = [inicio], n = 0;
+history.replaceState({ n: 0 }, '');
+const pintarTiempo = () => document.getElementById('tiempo').textContent = mmss(queda());
+function pintar(vista) {
+  turno++; clearInterval(reloj); app.replaceChildren(); vista();
+  document.getElementById('atras').style.visibility = n ? 'visible' : 'hidden';
+  pintarTiempo(); scrollTo(0, 0);
 }
-const salir = () => boton('Salir', inicio);
-function alEnter(campo, f) {
-  campo.addEventListener('keydown', e => { if (e.key === 'Enter') f(); });
+function ir(vista) { vistas[++n] = vista; vistas.length = n + 1; history.pushState({ n }, ''); pintar(vista); }
+function cambiar(vista) { vistas[n] = vista; pintar(vista); }
+addEventListener('popstate', e => { n = vistas[e.state?.n] ? e.state.n : 0; pintar(vistas[n]); });
+document.getElementById('atras').onclick = () => history.back();
+document.getElementById('casa').onclick = () => { if (n) history.go(-n); };
+const titulo = (t, ...h) => app.append(el('h1', t), ...h);
+
+// Sesión de Google: se recuerda mientras dure el permiso (una hora)
+let cliente = null, alEntrar = null;
+const sesion = () => { const s = leer('north-sesion'); return s && s.vence > Date.now() ? s.token : null; };
+function conCuenta(f) {
+  if (sesion()) return f();
+  if (!window.google?.accounts) return alert('Google todavía no cargó. Intenta otra vez.');
+  cliente ||= google.accounts.oauth2.initTokenClient({
+    client_id: CLIENTE, scope: 'https://www.googleapis.com/auth/youtube.readonly', prompt: '',
+    callback: r => {
+      if (!r.access_token) return;
+      guardar('north-sesion', { token: r.access_token, vence: Date.now() + (r.expires_in - 60) * 1000 });
+      alEntrar();
+    }
+  });
+  alEntrar = f;
+  cliente.requestAccessToken();
 }
 
 function inicio() {
-  const pronto = t => Object.assign(boton(t + ' (pronto)'), { disabled: true });
-  pantalla('¿Qué buscas?',
-    boton('1. Entretenimiento', entretenimiento),
-    pronto('2. Saber qué está pasando'),
-    pronto('3. Aprender algo nuevo'),
-    pronto('4. Buscar algo específico'),
-    el('p', `Hoy te quedan ${mmss(queda())} de entretenimiento.`),
-    boton('Ajustes: cuenta de Google', ajustes));
+  const pronto = t => Object.assign(el('button', t + ' (pronto)'), { disabled: true });
+  titulo('¿Qué buscas?', columna(
+    boton('1. Entretenimiento', () => queda() ? conCuenta(() => ir(entretenimiento)) : ir(agotado)),
+    pronto('2. Saber qué está pasando'), pronto('3. Aprender algo nuevo'), pronto('4. Buscar algo específico')));
 }
-
-function ajustes() {
-  const id = el('input', '', { value: leer('north-cliente') || '', placeholder: 'ID de cliente de OAuth' });
-  const aviso = el('p');
-  pantalla('Conectar tu cuenta', id,
-    boton('Entrar con Google', () => {
-      if (!id.value.trim() || !window.google?.accounts) { aviso.textContent = 'Falta el ID de cliente o Google no cargó.'; return; }
-      guardar('north-cliente', id.value.trim());
-      google.accounts.oauth2.initTokenClient({
-        client_id: id.value.trim(),
-        scope: 'https://www.googleapis.com/auth/youtube.readonly',
-        callback: r => {
-          if (!r.access_token) { aviso.textContent = 'Google no dio el permiso.'; return; }
-          token = r.access_token; vence = Date.now() + r.expires_in * 1000;
-          entretenimiento();
-        },
-        error_callback: () => { aviso.textContent = 'No se completó el inicio de sesión. Revisa las ventanas emergentes.'; }
-      }).requestAccessToken();
-    }), aviso, salir());
-}
+function agotado() { titulo('Por hoy ya está', el('p', 'Mañana se abre de nuevo.')); }
 
 function entretenimiento() {
-  if (!queda()) return pantalla('Por hoy ya está', el('p', 'Mañana se abre de nuevo.'), salir());
-  if (!token || Date.now() > vence) return ajustes();
-  const q = el('input', '', { placeholder: 'Escribe lo que quieres ver' });
-  const ir = () => { if (q.value.trim()) cargar(() => buscar(q.value.trim())); };
-  alEnter(q, ir);
-  pantalla('¿Qué quieres ver?', q, boton('Buscar', ir), boton('Lo que sea', loQueSea), salir());
+  const q = el('input', '', { placeholder: 'Escribe lo que quieres ver y pulsa Enter' });
+  const go = () => { const t = q.value.trim(); if (t) cargar(() => buscar(t, 50)); };
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  titulo('¿Qué quieres ver?', columna(q, boton('Buscar', go),
+    boton('Lo que sea de mis suscripciones', () => cargar(deMisCanales)),
+    boton('Lo que sea en general', () => cargar(variado))));
   q.focus();
-}
-
-function loQueSea() {
-  pantalla('¿De dónde?',
-    boton('Mis suscripciones', () => cargar(deMisCanales)),
-    boton('Cosas en general', () => cargar(() => buscar(TEMAS[Math.floor(Math.random() * TEMAS.length)]))),
-    salir());
 }
 
 async function api(ruta, datos) {
   const url = new URL('https://www.googleapis.com/youtube/v3/' + ruta);
   url.search = new URLSearchParams(datos);
-  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + sesion() } });
   const json = await r.json();
   if (!r.ok) throw new Error(json.error?.message || 'YouTube no respondió');
-  return Object.assign(json.items || [], { sigue: json.nextPageToken });
+  return json;
 }
-
-async function buscar(q) {
-  const r = await api('search', { part: 'id', q, type: 'video', videoEmbeddable: 'true', maxResults: 30, relevanceLanguage: 'es' });
-  return r.map(v => v.id.videoId);
+async function buscar(q, max) {
+  const r = await api('search', { part: 'id', q, type: 'video', videoEmbeddable: 'true', videoDuration: 'medium', maxResults: max, relevanceLanguage: 'es' });
+  return r.items.map(v => v.id.videoId);
 }
-
+async function variado() {
+  return alternar(await Promise.all(mezclar(TEMAS).slice(0, 6).map(t => buscar(t, 16))));
+}
 async function deMisCanales() {
-  const subs = [];
-  let pageToken = '';
+  const subs = []; let pageToken = '';
   do {
     const r = await api('subscriptions', { part: 'snippet', mine: 'true', maxResults: 50, pageToken });
-    subs.push(...r.map(c => c.snippet.resourceId.channelId));
-    pageToken = r.sigue;
-  } while (pageToken && subs.length < 500);
+    subs.push(...r.items.map(c => c.snippet.resourceId.channelId));
+    pageToken = r.nextPageToken;
+  } while (pageToken && subs.length < 1000);
   if (!subs.length) throw new Error('Esta cuenta no tiene suscripciones.');
-  const elegidos = subs.sort(() => Math.random() - 0.5).slice(0, 8);
-  const canales = await api('channels', { part: 'contentDetails', id: elegidos.join(',') });
-  const listas = await Promise.all(canales.map(async c => {
+  const canales = await api('channels', { part: 'contentDetails', id: mezclar(subs).slice(0, 30).join(',') });
+  const listas = await Promise.all(canales.items.map(async c => {
     try {
-      const r = await api('playlistItems', { part: 'contentDetails', playlistId: c.contentDetails.relatedPlaylists.uploads, maxResults: 6 });
-      return r.map(v => v.contentDetails.videoId);
+      const r = await api('playlistItems', { part: 'contentDetails', playlistId: c.contentDetails.relatedPlaylists.uploads, maxResults: 15 });
+      return r.items.map(v => v.contentDetails.videoId);
     } catch { return []; } // canal sin videos
   }));
-  return listas.flat().sort(() => Math.random() - 0.5).slice(0, 50);
+  return alternar(listas);
 }
 
 async function cargar(obtenerIds) {
-  pantalla('Buscando…', salir());
-  const aviso = app.firstChild;
+  const aviso = el('p', 'Buscando…');
+  app.append(aviso);
+  const mio = turno;
   try {
-    const ids = await obtenerIds();
-    const datos = ids.length ? await api('videos', { part: 'snippet,contentDetails,status', id: ids.join(',') }) : [];
-    if (!aviso.isConnected) return; // el usuario salió
+    const ids = [...new Set(await obtenerIds())];
+    const lotes = [];
+    for (let i = 0; i < ids.length; i += 50) lotes.push(api('videos', { part: 'snippet,contentDetails,status', id: ids.slice(i, i + 50).join(',') }));
+    const datos = (await Promise.all(lotes)).flatMap(r => r.items);
+    if (mio !== turno) return; // cambiaste de pantalla
     const videos = datos.map(v => {
       const [, h = 0, m = 0, s = 0] = v.contentDetails.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/) || [];
       return { id: v.id, titulo: v.snippet.title, canal: v.snippet.channelTitle,
         img: v.snippet.thumbnails.medium.url, seg: h * 3600 + m * 60 + +s, ok: v.status.embeddable };
-    }).filter(v => v.ok && v.seg > 180 && v.seg <= queda()).slice(0, 12); // sin Shorts
-    galeria(videos);
+    }).filter(v => v.ok && v.seg > 180 && v.seg <= queda());
+    const elegidos = new Set(), vista = { hasta: 24 };
+    ir(() => galeria(videos, elegidos, vista));
   } catch (e) {
-    if (aviso.isConnected) pantalla('No se pudo cargar', el('p', e.message), boton('Revisar ajustes', ajustes), salir());
+    if (mio === turno) aviso.textContent = 'No se pudo cargar: ' + e.message;
   }
 }
 
-function galeria(videos) {
-  if (!videos.length) return pantalla('No hay videos que quepan en tu tiempo', boton('Probar otra cosa', entretenimiento), salir());
-  const elegidos = new Set();
+function galeria(videos, elegidos, vista) {
+  if (!videos.length) return titulo('No hay videos que quepan en tu tiempo');
   const total = () => [...elegidos].reduce((a, v) => a + v.seg, 0);
-  const estado = el('p');
-  const ver = boton('Ver seleccionados', () => reproducir([...elegidos]));
-  const pintar = () => {
-    estado.textContent = `Elegido: ${mmss(total())} de ${mmss(queda())}`;
-    ver.disabled = !elegidos.size;
-  };
+  const estado = el('span');
+  const ver = boton('Ver seleccionados', () => ir(() => reproducir([...elegidos], 0)));
+  const marcar = () => { estado.textContent = `Elegido ${mmss(total())} de ${mmss(queda())}`; ver.disabled = !elegidos.size; };
   const rejilla = el('div', '', { className: 'galeria' });
-  videos.forEach(v => {
-    const b = boton('', () => {
-      if (elegidos.has(v)) elegidos.delete(v);
-      else if (total() + v.seg <= queda()) elegidos.add(v);
-      else { estado.textContent = 'Ese ya no cabe en tu tiempo.'; return; }
+  const mas = boton('Mostrar más', () => { vista.hasta += 24; llenar(); });
+  function llenar() {
+    videos.slice(rejilla.children.length, vista.hasta).forEach(v => {
+      const b = boton('', () => {
+        if (elegidos.has(v)) elegidos.delete(v);
+        else if (total() + v.seg <= queda()) elegidos.add(v);
+        else { estado.textContent = 'Ese ya no cabe en tu tiempo.'; return; }
+        b.setAttribute('aria-pressed', elegidos.has(v)); marcar();
+      });
       b.setAttribute('aria-pressed', elegidos.has(v));
-      pintar();
+      b.append(el('img', '', { src: v.img, alt: '', loading: 'lazy' }), el('div', v.titulo), el('small', `${v.canal}, ${mmss(v.seg)}`));
+      rejilla.append(b);
     });
-    b.setAttribute('aria-pressed', 'false');
-    b.append(el('img', '', { src: v.img, alt: '' }), el('div', v.titulo), el('small', `${v.canal}, ${mmss(v.seg)}`));
-    rejilla.append(b);
-  });
-  pintar();
-  pantalla('Elige lo que vas a ver', rejilla, estado, ver, salir());
+    mas.hidden = vista.hasta >= videos.length;
+  }
+  const barra = el('div', '', { className: 'barra' });
+  barra.append(estado, mas, ver);
+  llenar(); marcar();
+  titulo('Elige lo que vas a ver', rejilla, barra);
 }
 
-function reproducir(cola, i = 0) {
-  if (i >= cola.length || !queda()) return pantalla('Listo, viste lo que elegiste', salir());
-  const siguiente = () => reproducir(cola, i + 1);
+function reproducir(cola, i) {
+  if (!queda()) return agotado();
+  if (i >= cola.length) return titulo('Listo, viste lo que elegiste');
+  const siguiente = () => cambiar(() => reproducir(cola, i + 1));
   const f = el('iframe', '', { allow: 'autoplay; encrypted-media; fullscreen', allowFullscreen: true });
   f.referrerPolicy = 'strict-origin-when-cross-origin';
   f.src = `https://www.youtube.com/embed/${cola[i].id}?enablejsapi=1&autoplay=1&rel=0`;
-  const cuenta = el('div', '', { className: 'reloj' });
-  pantalla(cola[i].titulo, cuenta, f, boton(i + 1 < cola.length ? 'Siguiente' : 'Terminar', siguiente), salir());
-  if (window.YT?.Player) new YT.Player(f, { events: { onStateChange: e => {
-    if (e.data === 0 && f.isConnected) siguiente(); // al terminar, fuera recomendaciones
-  } } });
+  titulo(cola[i].titulo, f, columna(boton(i + 1 < cola.length ? 'Siguiente' : 'Terminar', siguiente)));
+  if (window.YT?.Player) new YT.Player(f, { events: { onStateChange: e => { if (e.data === 0 && f.isConnected) siguiente(); } } });
   let antes = Date.now();
-  const tic = () => {
+  reloj = setInterval(() => {
     const ahora = Date.now();
     guardar('north-tiempo', { dia: hoy(), usado: usado() + (ahora - antes) / 1000 });
-    antes = ahora;
-    cuenta.textContent = mmss(queda());
-    if (!queda()) pantalla('Se acabó tu tiempo de hoy', salir());
-  };
-  tic();
-  reloj = setInterval(tic, 500);
+    antes = ahora; pintarTiempo();
+    if (!queda()) cambiar(agotado);
+  }, 500);
 }
 
-inicio();
+pintar(inicio);
 </script></body></html>
