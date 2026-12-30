@@ -105,8 +105,16 @@ function entretenimiento() {
     boton('Mis recomendaciones de YouTube', () => cargar(recomendados)),
     boton('Lo que sea de mis suscripciones', () => cargar(deMisCanales)),
     boton('Lo que sea en general', () => cargar(variado))));
+  const opciones = columna(el('p', 'Formato'));
+  for (const [valor, nombre] of [['ambos', 'Videos y Shorts'], ['videos', 'Solo videos'], ['shorts', 'Solo Shorts']]) {
+    const b = boton((formato() === valor ? '● ' : '○ ') + nombre, () => { guardar('north-formato', valor); cambiar(entretenimiento); });
+    opciones.firstChild.after(b);
+  }
+  app.append(opciones);
   q.focus();
 }
+
+const formato = () => leer('north-formato') || 'ambos';
 
 async function api(ruta, datos) {
   const url = new URL('https://www.googleapis.com/youtube/v3/' + ruta);
@@ -117,7 +125,7 @@ async function api(ruta, datos) {
   return json;
 }
 async function buscar(q, max) {
-  const r = await api('search', { part: 'id', q, type: 'video', videoEmbeddable: 'true', videoDuration: 'medium', maxResults: max, relevanceLanguage: 'es' });
+  const r = await api('search', { part: 'id', q, type: 'video', videoEmbeddable: 'true', videoDuration: { videos: 'medium', shorts: 'short', ambos: 'any' }[formato()], maxResults: max, relevanceLanguage: 'es' });
   return r.items.map(v => v.id.videoId);
 }
 async function variado() {
@@ -169,7 +177,8 @@ async function cargar(obtenerIds) {
       const [, h = 0, m = 0, s = 0] = v.contentDetails.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/) || [];
       return { id: v.id, titulo: v.snippet.title, canal: v.snippet.channelTitle,
         img: v.snippet.thumbnails.medium.url, seg: h * 3600 + m * 60 + +s, ok: v.status.embeddable };
-    }).filter(v => v.ok && v.seg > 180 && v.seg <= queda());
+    }).filter(v => v.ok && v.seg > 0 && v.seg <= queda() &&
+      (formato() === 'ambos' || (formato() === 'shorts') === (v.seg <= 180)));
     const elegidos = new Set(), vista = { hasta: 24 };
     ir(() => galeria(videos, elegidos, vista));
   } catch (e) {
@@ -212,6 +221,7 @@ function reproducir(cola, i) {
   const f = el('iframe', '', { allow: 'autoplay; encrypted-media; fullscreen', allowFullscreen: true });
   f.referrerPolicy = 'strict-origin-when-cross-origin';
   f.src = `https://www.youtube.com/embed/${cola[i].id}?enablejsapi=1&autoplay=1&rel=0`;
+  if (cola[i].seg <= 180) f.style.cssText = 'display:block;aspect-ratio:9/16;width:auto;height:70vh;margin-bottom:12px';
   titulo(cola[i].titulo, f, columna(boton(i + 1 < cola.length ? 'Siguiente' : 'Terminar', siguiente)));
   if (window.YT?.Player) new YT.Player(f, { events: { onStateChange: e => { if (e.data === 0 && f.isConnected) siguiente(); } } });
   let antes = Date.now();
